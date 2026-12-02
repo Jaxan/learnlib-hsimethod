@@ -11,14 +11,12 @@ import de.learnlib.oracle.membership.MealySimulatorOracle;
 import net.automatalib.automaton.transducer.MealyMachine;
 import net.automatalib.automaton.transducer.impl.CompactMealy;
 
-/**
- * This example shows the usage of a learning algorithm and an equivalence test
- * as part of an experiment in order to
- * learn a simulated SUL (system under learning).
- */
 public final class Main {
 
-    public static void main(String[] args) {
+    /**
+     * Runs the main experiment.
+     */
+    public static void main() {
         try {
             System.out.println("\n# Random model");
             run(ExampleModels.randomModel());
@@ -33,11 +31,21 @@ public final class Main {
         }
     }
 
+    /**
+     * Runs the experiment on a single model.
+     *
+     * @param <I>    is the type of input symbols.
+     * @param <O>    is the type of output symbols.
+     * @param target is the model to generate a test suite for.
+     */
     private static <I, O> void run(CompactMealy<I, O> target) {
         System.out.println(". Size: " + target.size());
         System.out.println(". Alphabet: " + target.getInputAlphabet().size());
 
-        final var depth = 0; // extra states
+        // No extra states, because that is a cost which is the same for
+        // each method. And this is most efficient. In real applications, one
+        // probably uses a positive depth, though.
+        final var depth = 0;
         final var sul = new MealySimulatorOracle<>(target);
 
         run_method(target, new MealyWMethodEQOracle<>(sul, depth));
@@ -45,11 +53,20 @@ public final class Main {
         run_method(target, new HSIMethod<>(sul, depth));
     }
 
+    /**
+     * Runs the experiment for a model and given test generation method.
+     *
+     * @param <I>    is the type of input symbols.
+     * @param <O>    is the type of output symbols.
+     * @param target is the model to generate a test suite for.
+     * @param oracle is the test generation method.
+     */
     private static <I, O> void run_method(CompactMealy<I, O> target,
             TestWordGenerator<MealyMachine<?, I, ?, O>, I> oracle) {
         System.out.println("## " + oracle.getClass());
         final var alphabet = target.getInputAlphabet();
-        {
+
+        { // Measuring time to first test.
             final var start = System.currentTimeMillis();
             final var suite = oracle.generateTestWords(target, alphabet);
             final var firstTest = suite.findFirst();
@@ -57,7 +74,7 @@ public final class Main {
             final var end = System.currentTimeMillis();
             System.out.println(".   Time to first test (ms): " + (end - start));
         }
-        {
+        { // Measuring time to enumerate all tests, and record the size.
             final var start = System.currentTimeMillis();
             final var suite = oracle.generateTestWords(target, alphabet);
             final var count = suite.count();
@@ -65,7 +82,7 @@ public final class Main {
             final var end = System.currentTimeMillis();
             System.out.println(".   Time to enumerate (ms): " + (end - start));
         }
-        {
+        { // Removes duplicates, and records the number of distinct tests.
             final var suite = oracle.generateTestWords(target, alphabet);
             final var count = suite.distinct().count();
             System.out.println(".   Distinct count (#): " + count);

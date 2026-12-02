@@ -1,3 +1,7 @@
+/*
+ * Copyright 2026 Joshua Moerman, Open Universiteit
+ * SPDX-License-Identifier: EUPL-1.2
+ */
 package nl.ou.learnlibhsimethod;
 
 import java.util.Collection;
