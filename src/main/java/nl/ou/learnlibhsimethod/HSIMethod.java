@@ -52,13 +52,13 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
     }
 
     private static record InnerNode(int id) {
-        public InnerNode next(){
+        public InnerNode next() {
             return new InnerNode(this.id + 1);
         }
     }
 
     private static record Block(int id) {
-        public Block next(){
+        public Block next() {
             return new Block(this.id + 1);
         }
     }
@@ -85,15 +85,6 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
         // Size for each block of the partition.
         private final Map<Block, Integer> size;
 
-
-
-        @Override
-        public String toString() {
-            return "SplittingTree [\n  partition=" + partition + ",\n  currentBlockId=" + currentBlockId + ",\n  labels=" + labels
-                    + ",\n  innerParent=" + innerParent + ",\n  blockParent=" + blockParent + ",\n  currentNodeId="
-                    + currentNodeId + ",\n  size=" + size + "\n]";
-        }
-
         public SplittingTree(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
             final var states = automaton.getStates();
 
@@ -118,12 +109,14 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             refine(automaton, alphabet);
         }
 
-        private void refine(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet){
+        // Partition refinement. (Currently specific to Mealy type machines.)
+        private void refine(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
+            // Some pre-computation
             // compute predecessors (does this already exist in AutomatonLib?)
             final Map<I, Map<S, List<S>>> preds = new HashMap<>();
             for (final var symbol : alphabet) {
                 final HashMap<S, List<S>> revMap = new HashMap<>();
-                for (final var s : automaton.getStates()){
+                for (final var s : automaton.getStates()) {
                     // should be using the deterministic structure maybe?
                     for (final var t : automaton.getSuccessors(s, symbol)) {
                         revMap.computeIfAbsent(t, k -> new ArrayList<>()).add(s);
@@ -151,7 +144,10 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             }
         }
 
-        // witness may be empty for DFA/Moore machines
+        // First part of refinement uses the direct outputs. In the case of
+        // Mealy this is together with a length-1 word. (For Moore/DFA, the
+        // witness can be the empty word.)
+        // Returns a queue of splitters which resulted from direct output.
         private Collection<Splitter<S, I, O>> refineWithOutput(Word<I> witness, Function<S, O> out) {
             final Map<Block, Map<O, List<S>>> childsMap = new HashMap<>();
 
@@ -207,13 +203,17 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             return queueToReturn;
         }
 
-        private Collection<Splitter<S, I, O>> refineWithSplitter(I symbol, Function<S, Collection<S>> predecessors, Splitter<S, I, O> splitter) {
+        // After splitting on output, we need to use the transition structure.
+        // This function applies a splitter to the whole tree, and this
+        // creates more splitters.
+        private Collection<Splitter<S, I, O>> refineWithSplitter(I symbol, Function<S, Collection<S>> predecessors,
+                Splitter<S, I, O> splitter) {
             return List.of();
         }
 
         // Not sure which interface to use for deterministic stuff.
-        // So I'll use a helper function
-        private <T> O getTP(RegularAutomaton<S, I, T, ?, O> automaton, S state, I symbol){
+        // So I'll use a helper function.
+        private <T> O getTP(RegularAutomaton<S, I, T, ?, O> automaton, S state, I symbol) {
             final var ts = automaton.getTransitions(state, symbol);
             assert ts.size() == 1 : "automaton must be deterministic";
             for (final var t : ts) {
@@ -222,7 +222,8 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             throw new AssertionError("unreachable");
         }
 
-        // Updates the map!
+        // Extrats the biggest element in a Map, and return it. Also
+        // removes this element. (This updates the parameter!)
         private Entry<O, List<S>> extractBiggest(Map<O, List<S>> map) {
             int biggest = 0;
             Entry<O, List<S>> biggestEntry = null;
