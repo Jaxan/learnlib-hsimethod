@@ -4,10 +4,16 @@
  */
 package nl.ou.learnlibhsimethod;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Map.Entry;
+import java.util.Queue;
+import java.util.function.Function;
 import java.util.stream.Stream;
-
-import org.checkerframework.checker.units.qual.A;
 
 import de.learnlib.oracle.equivalence.AbstractTestWordEQOracle;
 import de.learnlib.oracle.MembershipOracle;
@@ -15,7 +21,7 @@ import net.automatalib.automaton.concept.Output;
 import net.automatalib.automaton.UniversalDeterministicAutomaton.RegularAutomaton;
 import net.automatalib.word.Word;
 
-public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, ?> & Output<I, D>, I, D>
+public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>, I, O, D>
         extends AbstractTestWordEQOracle<A, I, D> {
 
     private final int lookahead;
@@ -35,8 +41,201 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, ?> & Output<I, D>,
 
     @Override
     public Stream<Word<I>> generateTestWords(A hypothesis, Collection<? extends I> inputs) {
-        // TODO: implement
+        return generateTestWordsInner(hypothesis, inputs);
+    }
+
+    public <S> Stream<Word<I>> generateTestWordsInner(A hypothesis, Collection<? extends I> inputs) {
+        // Not sure how to properly align the types here. At runtime this seems fine.
+        final var sp = new SplittingTree<S, I, O>((RegularAutomaton<S, I, ?, ?, O>) hypothesis, inputs);
+        System.out.println(sp);
         return Stream.of(Word.epsilon());
     }
 
+    private static record InnerNode(int id) {
+        public InnerNode next(){
+            return new InnerNode(this.id + 1);
+        }
+    }
+
+    private static record Block(int id) {
+        public Block next(){
+            return new Block(this.id + 1);
+        }
+    }
+
+    private static record InnerNodeOutput<O>(InnerNode node, O output) {
+    }
+
+    private static record Splitter<S, I, O>(Map<O, List<S>> split, O leftOut, Word<I> witness) {
+    }
+
+    private static class SplittingTree<S, I, O> {
+        // Partition of states to blocks
+        private final Map<S, Block> partition;
+        private Block currentBlockId;
+
+        // The separating word for this node. We could introduce more sharing here.
+        private final Map<InnerNode, Word<I>> labels;
+
+        // Tree structure. The unique node without parent in the root.
+        private final Map<InnerNode, InnerNodeOutput<O>> innerParent;
+        private final Map<Block, InnerNodeOutput<O>> blockParent;
+        private InnerNode currentNodeId;
+
+        // Size for each block of the partition.
+        private final Map<Block, Integer> size;
+
+
+
+        @Override
+        public String toString() {
+            return "SplittingTree [\n  partition=" + partition + ",\n  currentBlockId=" + currentBlockId + ",\n  labels=" + labels
+                    + ",\n  innerParent=" + innerParent + ",\n  blockParent=" + blockParent + ",\n  currentNodeId="
+                    + currentNodeId + ",\n  size=" + size + "\n]";
+        }
+
+        public SplittingTree(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
+            final var states = automaton.getStates();
+
+            // Initialize partition
+            this.partition = new HashMap<>();
+            currentBlockId = new Block(0);
+            for (final var state : states) {
+                partition.put(state, currentBlockId);
+            }
+
+            // Initialize splitting tree
+            this.labels = new HashMap<>();
+            this.innerParent = new HashMap<>();
+            this.blockParent = new HashMap<>();
+            this.size = new HashMap<>();
+            size.put(currentBlockId, states.size());
+
+            currentNodeId = new InnerNode(0);
+            currentBlockId = currentBlockId.next();
+
+            // Constructor immediately starts refining
+            refine(automaton, alphabet);
+        }
+
+        private void refine(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet){
+            // compute predecessors (does this already exist in AutomatonLib?)
+            final Map<I, Map<S, List<S>>> preds = new HashMap<>();
+            for (final var symbol : alphabet) {
+                final HashMap<S, List<S>> revMap = new HashMap<>();
+                for (final var s : automaton.getStates()){
+                    // should be using the deterministic structure maybe?
+                    for (final var t : automaton.getSuccessors(s, symbol)) {
+                        revMap.computeIfAbsent(t, k -> new ArrayList<>()).add(s);
+                    }
+                }
+                preds.put(symbol, revMap);
+            }
+
+            // partition refinement, start with empty queue of splitters
+            final Queue<Splitter<S, I, O>> queue = new ArrayDeque<>();
+
+            // First we split on direct output (in this case Mealy)
+            for (final var symbol : alphabet) {
+                final var subQueue = refineWithOutput(Word.fromSymbols(symbol), s -> getTP(automaton, s, symbol));
+                queue.addAll(subQueue);
+            }
+
+            // Then we split using the transition structure
+            while (!queue.isEmpty()) {
+                final var splitter = queue.poll();
+                for (final var symbol : alphabet) {
+                    final var subQueue = refineWithSplitter(symbol, s -> preds.get(symbol).get(s), splitter);
+                    queue.addAll(subQueue);
+                }
+            }
+        }
+
+        // witness may be empty for DFA/Moore machines
+        private Collection<Splitter<S, I, O>> refineWithOutput(Word<I> witness, Function<S, O> out) {
+            final Map<Block, Map<O, List<S>>> childsMap = new HashMap<>();
+
+            // for each block, make buckets for each output
+            partition.forEach((s, b) -> {
+                final var o = out.apply(s);
+                // How do people do this in Java? No clue.
+                childsMap.computeIfAbsent(b, k -> new HashMap<>()).computeIfAbsent(o, k -> new ArrayList<>()).add(s);
+            });
+
+            // remove blocks which did not split
+            childsMap.entrySet().removeIf(children -> children.getValue().size() < 2);
+
+            final ArrayList<Splitter<S, I, O>> queueToReturn = new ArrayList<>();
+
+            // update blocks
+            childsMap.forEach((b, children) -> {
+                // Remove the largest block (updates children)
+                var bb = extractBiggest(children);
+                var biggestSize = bb.getValue().size();
+                var biggestOutput = bb.getKey();
+
+                // update states, on the smaller blocks
+                for (final var os : children.entrySet()) {
+                    final var o = os.getKey();
+                    final var ss = os.getValue();
+
+                    for (final var s : ss) {
+                        partition.put(s, currentBlockId);
+                    }
+
+                    blockParent.put(currentBlockId, new InnerNodeOutput<>(currentNodeId, o));
+                    size.put(currentBlockId, ss.size());
+
+                    currentBlockId = currentBlockId.next();
+                }
+
+                // Only if it is not the first split, we have to update
+                if (blockParent.containsKey(b)) {
+                    final var currentParent = blockParent.get(b);
+                    innerParent.put(currentNodeId, currentParent);
+                }
+
+                // bookkeeping
+                labels.put(currentNodeId, witness);
+                blockParent.put(b, new InnerNodeOutput<>(currentNodeId, biggestOutput));
+                size.put(b, biggestSize);
+                currentNodeId = currentNodeId.next();
+
+                queueToReturn.add(new Splitter<>(children, biggestOutput, witness));
+            });
+
+            return queueToReturn;
+        }
+
+        private Collection<Splitter<S, I, O>> refineWithSplitter(I symbol, Function<S, Collection<S>> predecessors, Splitter<S, I, O> splitter) {
+            return List.of();
+        }
+
+        // Not sure which interface to use for deterministic stuff.
+        // So I'll use a helper function
+        private <T> O getTP(RegularAutomaton<S, I, T, ?, O> automaton, S state, I symbol){
+            final var ts = automaton.getTransitions(state, symbol);
+            assert ts.size() == 1 : "automaton must be deterministic";
+            for (final var t : ts) {
+                return automaton.getTransitionProperty(t);
+            }
+            throw new AssertionError("unreachable");
+        }
+
+        // Updates the map!
+        private Entry<O, List<S>> extractBiggest(Map<O, List<S>> map) {
+            int biggest = 0;
+            Entry<O, List<S>> biggestEntry = null;
+            for (final var bb : map.entrySet()) {
+                if (bb.getValue().size() > biggest) {
+                    biggest = bb.getValue().size();
+                    biggestEntry = bb;
+                }
+            }
+            assert biggest > 0;
+            assert biggestEntry != null;
+            map.remove(biggestEntry.getKey());
+            return biggestEntry;
+        }
+    }
 }
