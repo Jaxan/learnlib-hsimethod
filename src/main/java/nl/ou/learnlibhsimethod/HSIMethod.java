@@ -7,7 +7,9 @@ package nl.ou.learnlibhsimethod;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -18,12 +20,14 @@ import java.util.stream.Stream;
 import de.learnlib.oracle.equivalence.AbstractTestWordEQOracle;
 import de.learnlib.oracle.MembershipOracle;
 import net.automatalib.automaton.concept.Output;
+import net.automatalib.util.automaton.cover.Covers;
 import net.automatalib.automaton.UniversalDeterministicAutomaton.RegularAutomaton;
 import net.automatalib.word.Word;
 
 public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>, I, O, D>
         extends AbstractTestWordEQOracle<A, I, D> {
 
+    // May be -1 to skip the transition cover.
     private final int lookahead;
 
     public HSIMethod(MembershipOracle<I, D> membershipOracle) {
@@ -46,12 +50,68 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
     public <S> Stream<Word<I>> generateTestWordsInner(A hypothesis, Collection<? extends I> inputs) {
         // Not sure how to properly align the types here. At runtime this seems fine.
-        final var his = SplittingTree.computeHarmonisedStateIdentifiers((RegularAutomaton<S, I, ?, ?, O>) hypothesis, inputs);
-        System.out.println(his.size());
-        return Stream.of(Word.epsilon());
+        final var pre = IndexedStateCover.computeStateCover((RegularAutomaton<S, I, ?, ?, ?>) hypothesis, inputs, lookahead);
+        final var hsi = SplittingTree.computeHarmonisedStateIdentifiers((RegularAutomaton<S, I, ?, ?, O>) hypothesis, inputs);
+
+        return pre.entrySet().stream().flatMap(sp -> {
+            final var state = sp.getKey();
+            final var prefixes = sp.getValue();
+            return prefixes.stream().flatMap(p -> {
+                return hsi.get(state).stream();
+            });
+        });
     }
 
-    private static class SplittingTree<S, I, O> {
+    // ***********************
+    // ***** STATE COVER *****
+    // ***********************
+    private final static class IndexedStateCover<S, I> {
+        public static <S, I> Map<S, Collection<Word<I>>> computeStateCover(RegularAutomaton<S, I, ?, ?, ?> automaton, Collection<? extends I> alphabet, int extraStates) {
+            // Use AutomatonLib state cover
+            final ArrayList<Word<I>> accessSequences = new ArrayList<>();
+            Covers.stateCover(automaton, alphabet, accessSequences);
+
+            // We use a queue to immediately add the deeper prefixes
+            final Queue<StateSequencePair<S, I>> queue = new ArrayDeque<>();
+            for (final var prefix : accessSequences) {
+                final var target = automaton.getState(prefix);
+                assert target != null;
+                queue.add(new StateSequencePair<>(target, prefix, 0));
+            }
+
+            // Index into a map
+            final Map<S, Collection<Word<I>>> retMap = new HashMap<>();
+            while (!queue.isEmpty()) {
+                final var sp = queue.poll();
+
+                final var changed = retMap.computeIfAbsent(sp.state, k -> new HashSet<>()).add(sp.prefix);
+
+                // Note the <=. We want to extend at least once to obtain a
+                // transition cover. (Unless extraState == -1.)
+                if (changed && sp.depth <= extraStates) {
+                    for (final var symbol : alphabet) {
+                        final var target = automaton.getSuccessor(sp.state, symbol);
+                        queue.add(new StateSequencePair<S,I>(target, Word.fromWords(sp.prefix, Word.fromSymbols(symbol)), sp.depth+1));
+                    }
+                }
+            }
+
+            return retMap;
+        }
+
+        private static record StateSequencePair<S, I>(S state, Word<I> prefix, int depth){}
+    }
+
+    // ***********************
+    // * STATE CHARACTERISER *
+    // ***********************
+    private final static class SplittingTree<S, I, O> {
+        public static <S, I, O> Map<S, Collection<Word<I>>> computeHarmonisedStateIdentifiers(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
+            final SplittingTree<S, I, O> tree = new SplittingTree<>(automaton, alphabet);
+            tree.refine(automaton, alphabet);
+            return tree.getHarmonisedStateIdentifiers();
+        }
+
         private static record InnerNode(int id) {
             public InnerNode next() {
                 return new InnerNode(this.id + 1);
@@ -69,6 +129,7 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
         private static record Splitter<S, I, O>(Map<O, List<S>> split, O leftOut, Word<I> witness) {
         }
+
         // Partition of states to blocks
         private final Map<S, Block> partition;
         private Block currentBlockId;
@@ -83,12 +144,6 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
         // Size for each block of the partition.
         private final Map<Block, Integer> size;
-
-        public static <S, I, O> Map<S, Collection<Word<I>>> computeHarmonisedStateIdentifiers(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
-            final SplittingTree<S, I, O> tree = new SplittingTree<>(automaton, alphabet);
-            tree.refine(automaton, alphabet);
-            return tree.getHarmonisedStateIdentifiers();
-        }
 
         private SplittingTree(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
             final var states = automaton.getStates();
@@ -151,7 +206,7 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
             // First we split on direct output (in this case Mealy)
             for (final var symbol : alphabet) {
-                final var subQueue = refineWithOutput(Word.fromSymbols(symbol), s -> getTP(automaton, s, symbol));
+                final var subQueue = refineWithOutput(Word.fromSymbols(symbol), s -> automaton.getTransitionProperty(s, symbol));
                 queue.addAll(subQueue);
             }
 
@@ -308,17 +363,6 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             });
 
             return queueToReturn;
-        }
-
-        // Not sure which interface to use for deterministic stuff.
-        // So I'll use a helper function.
-        private <T> O getTP(RegularAutomaton<S, I, T, ?, O> automaton, S state, I symbol) {
-            final var ts = automaton.getTransitions(state, symbol);
-            assert ts.size() == 1 : "automaton must be deterministic";
-            for (final var t : ts) {
-                return automaton.getTransitionProperty(t);
-            }
-            throw new AssertionError("unreachable");
         }
 
         // Extrats the biggest element in a Map, and return it. Also

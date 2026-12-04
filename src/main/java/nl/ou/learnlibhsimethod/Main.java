@@ -44,7 +44,7 @@ public final class Main {
         // No extra states, because that is a cost which is the same for
         // each method. And this is most efficient. In real applications, one
         // probably uses a positive depth, though.
-        final var depth = 0;
+        final var depth = 1;
         final var sul = new MealySimulatorOracle<>(target);
 
         run_method(target, new MealyWMethodEQOracle<>(sul, depth));
