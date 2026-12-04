@@ -21,7 +21,7 @@ public final class ExampleModels {
      */
     public static CompactMealy<Integer, Character> randomModel() {
         final var random = new Random(42);
-        final var size = 1000;
+        final var size = 2000;
         final var inputs = Alphabets.integers(1, 5);
         final var outputs = Alphabets.characters('a', 'b');
         // By default this method minimised the automaton. We pick only few
@@ -50,7 +50,7 @@ public final class ExampleModels {
      *         https://github.com/steve-anunknown/haal/blob/develop/bench/Bench/Hopcroft.hs
      */
     public static CompactMealy<Boolean, Integer> hopcroftBVariation() {
-        final var N = 200;
+        final var N = 500;
         final var inputs = Alphabets.fromArray(false, true);
         final var model = new CompactMealy<Boolean, Integer>(inputs, 4 * N);
 

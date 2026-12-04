@@ -1,13 +1,60 @@
 /*
  * Copyright 2026 Joshua Moerman, Open Universiteit
  * SPDX-License-Identifier: EUPL-1.2
+ *
+ * # Background information for the HSI method and related algorithms.
+ *
+ * The HSI-method is part of the family of W-like test generation methods.
+ * The original W-method [1] combines a set of prefixes (the state cover)
+ * with a set of suffixes (the state characteriser). The Wp-method [2]
+ * improves on that by making the state characteriser depend on the current
+ * state. This makes it smaller, but this is only correct when testing the
+ * transition cover. Hence the Wp-method has two phases. The HSI-method [3]
+ * improves on that further, by realising that when the state identifiers
+ * are *harmonised*, one does not need the two phases. So it is as simple
+ * as the W-method, but with a smaller set of suffixes. The algorithms in [3]
+ * are not time-efficient (but more general). We realised that there are
+ * efficient algorithms [4] based on the splitting tree algorithm [5], which
+ * itself is based on partition refinement [6]. More on this type of test
+ * methods can be found in chapter 2 of my thesis [7].
+ *
+ * - Joshua Moerman
+ *
+ * # References
+ *
+ * [1] "Testing Software Design Modeled by Finite-State Machines", 1978
+ * T.S. Chow
+ * https://doi.org/10.1109/TSE.1978.231496
+ *
+ * [2] "Test selection based on finite state models", 1991,
+ * S. Fujiwara, G. v. Bochmann, F. Khendek, M. Amalou and A. Ghedamsi
+ * https://doi.org/10.1109/32.87284
+ *
+ * [3] "Selecting Test Sequences For Partially-Specified Nondeterministic Finite State Machines", 1994,
+ * Gang Luo, Alexandre Petrenko and Gregor V. Bochmann.
+ * https://doi.org/10.1007/978-0-387-34883-4_6
+ *
+ * [4] "Minimal Separating Sequences for All Pairs of States", 2016,
+ * Rick Smetsers, Joshua Moerman and David N. Jansen.
+ * https://doi.org/10.1007/978-3-319-30000-9_14
+ *
+ * [5] "Testing finite-state machines: state identification and verification", 1994
+ * David Lee and Mihalis Yannakakis
+ * https://doi.org/10.1109/12.272431
+ *
+ * [6] "An n log n algorithm for minimizing states in a finite automaton", 1971,
+ * John Hopcroft.
+ * https://doi.org/10.1016/B978-0-12-417750-5.50022-1
+ *
+ * [7] "Nominal Techniques and Black Box Testing for Automata Learning", 2019
+ * Joshua Moerman
+ * https://joshuamoerman.nl/thesis/
  */
 package nl.ou.learnlibhsimethod;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +74,7 @@ import net.automatalib.word.Word;
 public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>, I, O, D>
         extends AbstractTestWordEQOracle<A, I, D> {
 
+    // Number of extra state to test for.
     // May be -1 to skip the transition cover.
     private final int lookahead;
 
@@ -50,14 +98,16 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
     public <S> Stream<Word<I>> generateTestWordsInner(A hypothesis, Collection<? extends I> inputs) {
         // Not sure how to properly align the types here. At runtime this seems fine.
-        final var pre = IndexedStateCover.computeStateCover((RegularAutomaton<S, I, ?, ?, ?>) hypothesis, inputs, lookahead);
-        final var hsi = SplittingTree.computeHarmonisedStateIdentifiers((RegularAutomaton<S, I, ?, ?, O>) hypothesis, inputs);
+        final var pre = IndexedStateCover.computeStateCover((RegularAutomaton<S, I, ?, ?, ?>) hypothesis, inputs,
+                lookahead);
+        final var hsi = SplittingTree.computeHarmonisedStateIdentifiers((RegularAutomaton<S, I, ?, ?, O>) hypothesis,
+                inputs);
 
         return pre.entrySet().stream().flatMap(sp -> {
             final var state = sp.getKey();
             final var prefixes = sp.getValue();
             return prefixes.stream().flatMap(p -> {
-                return hsi.get(state).stream();
+                return hsi.get(state).stream().map(s -> Word.fromWords(p, s));
             });
         });
     }
@@ -66,7 +116,12 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
     // ***** STATE COVER *****
     // ***********************
     private final static class IndexedStateCover<S, I> {
-        public static <S, I> Map<S, Collection<Word<I>>> computeStateCover(RegularAutomaton<S, I, ?, ?, ?> automaton, Collection<? extends I> alphabet, int extraStates) {
+        // Since we need to know which state the prefix belong to, we
+        // might as well store that information and use it. This makes the
+        // computation of the state cover less incremental, but for now it's
+        // fast enough.
+        public static <S, I> Map<S, Collection<Word<I>>> computeStateCover(RegularAutomaton<S, I, ?, ?, ?> automaton,
+                Collection<? extends I> alphabet, int extraStates) {
             // Use AutomatonLib state cover
             final ArrayList<Word<I>> accessSequences = new ArrayList<>();
             Covers.stateCover(automaton, alphabet, accessSequences);
@@ -91,7 +146,8 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
                 if (changed && sp.depth <= extraStates) {
                     for (final var symbol : alphabet) {
                         final var target = automaton.getSuccessor(sp.state, symbol);
-                        queue.add(new StateSequencePair<S,I>(target, Word.fromWords(sp.prefix, Word.fromSymbols(symbol)), sp.depth+1));
+                        queue.add(new StateSequencePair<S, I>(target,
+                                Word.fromWords(sp.prefix, Word.fromSymbols(symbol)), sp.depth + 1));
                     }
                 }
             }
@@ -99,14 +155,16 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             return retMap;
         }
 
-        private static record StateSequencePair<S, I>(S state, Word<I> prefix, int depth){}
+        private static record StateSequencePair<S, I>(S state, Word<I> prefix, int depth) {
+        }
     }
 
     // ***********************
     // * STATE CHARACTERISER *
     // ***********************
     private final static class SplittingTree<S, I, O> {
-        public static <S, I, O> Map<S, Collection<Word<I>>> computeHarmonisedStateIdentifiers(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
+        public static <S, I, O> Map<S, Collection<Word<I>>> computeHarmonisedStateIdentifiers(
+                RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
             final SplittingTree<S, I, O> tree = new SplittingTree<>(automaton, alphabet);
             tree.refine(automaton, alphabet);
             return tree.getHarmonisedStateIdentifiers();
@@ -134,7 +192,8 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
         private final Map<S, Block> partition;
         private Block currentBlockId;
 
-        // The separating word for this node. We could introduce more sharing here.
+        // The separating word for this node. We could introduce more sharing
+        // here, as concatenation is inefficient with Words.
         private final Map<InnerNode, Word<I>> labels;
 
         // Tree structure. The unique node without parent is the root.
@@ -178,7 +237,18 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
         }
 
         private void getLabelsRecursively(InnerNode n, Collection<Word<I>> acc) {
-            acc.add(labels.get(n));
+            final var newSuffix = labels.get(n);
+            boolean isPrefix = false;
+            for (final var suffix : acc) {
+                if (newSuffix.isPrefixOf(suffix)) {
+                    isPrefix = true;
+                    break;
+                }
+            }
+            // This omission is only possible for Mealy-type behaviour.
+            if (!isPrefix) {
+                acc.add(labels.get(n));
+            }
             final var parent = innerParent.get(n);
             if (parent != null) {
                 getLabelsRecursively(parent.node, acc);
@@ -206,7 +276,8 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
             // First we split on direct output (in this case Mealy)
             for (final var symbol : alphabet) {
-                final var subQueue = refineWithOutput(Word.fromSymbols(symbol), s -> automaton.getTransitionProperty(s, symbol));
+                final var subQueue = refineWithOutput(Word.fromSymbols(symbol),
+                        s -> automaton.getTransitionProperty(s, symbol));
                 queue.addAll(subQueue);
             }
 
@@ -232,6 +303,7 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             partition.forEach((s, b) -> {
                 final var o = out.apply(s);
                 // How do people do this in Java? No clue.
+                // Might have to think about whether ArrayList is the right data structure here.
                 childsMap.computeIfAbsent(b, k -> new HashMap<>()).computeIfAbsent(o, k -> new ArrayList<>()).add(s);
             });
 
