@@ -81,10 +81,10 @@ public final class Main {
             final var end = System.currentTimeMillis();
             System.out.println(".   Time to enumerate (ms): " + (end - start));
         }
-        { // Removes duplicates, and records the number of distinct tests.
-            final var suite = oracle.generateTestWords(target, alphabet);
-            final var count = suite.distinct().count();
-            System.out.println(".   Distinct count (#): " + count);
-        }
+        // { // Removes duplicates, and records the number of distinct tests.
+        //     final var suite = oracle.generateTestWords(target, alphabet);
+        //     final var count = suite.distinct().count();
+        //     System.out.println(".   Distinct count (#): " + count);
+        // }
     }
 }

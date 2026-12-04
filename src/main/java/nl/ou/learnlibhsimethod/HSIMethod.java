@@ -46,30 +46,29 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
     public <S> Stream<Word<I>> generateTestWordsInner(A hypothesis, Collection<? extends I> inputs) {
         // Not sure how to properly align the types here. At runtime this seems fine.
-        final var sp = new SplittingTree<S, I, O>((RegularAutomaton<S, I, ?, ?, O>) hypothesis, inputs);
-        System.out.println(sp);
+        final var his = SplittingTree.computeHarmonisedStateIdentifiers((RegularAutomaton<S, I, ?, ?, O>) hypothesis, inputs);
+        System.out.println(his.size());
         return Stream.of(Word.epsilon());
     }
 
-    private static record InnerNode(int id) {
-        public InnerNode next() {
-            return new InnerNode(this.id + 1);
-        }
-    }
-
-    private static record Block(int id) {
-        public Block next() {
-            return new Block(this.id + 1);
-        }
-    }
-
-    private static record InnerNodeOutput<O>(InnerNode node, O output) {
-    }
-
-    private static record Splitter<S, I, O>(Map<O, List<S>> split, O leftOut, Word<I> witness) {
-    }
-
     private static class SplittingTree<S, I, O> {
+        private static record InnerNode(int id) {
+            public InnerNode next() {
+                return new InnerNode(this.id + 1);
+            }
+        }
+
+        private static record Block(int id) {
+            public Block next() {
+                return new Block(this.id + 1);
+            }
+        }
+
+        private static record InnerNodeOutput<O>(InnerNode node, O output) {
+        }
+
+        private static record Splitter<S, I, O>(Map<O, List<S>> split, O leftOut, Word<I> witness) {
+        }
         // Partition of states to blocks
         private final Map<S, Block> partition;
         private Block currentBlockId;
@@ -85,7 +84,13 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
         // Size for each block of the partition.
         private final Map<Block, Integer> size;
 
-        public SplittingTree(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
+        public static <S, I, O> Map<S, Collection<Word<I>>> computeHarmonisedStateIdentifiers(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
+            final SplittingTree<S, I, O> tree = new SplittingTree<>(automaton, alphabet);
+            tree.refine(automaton, alphabet);
+            return tree.getHarmonisedStateIdentifiers();
+        }
+
+        private SplittingTree(RegularAutomaton<S, I, ?, ?, O> automaton, Collection<? extends I> alphabet) {
             final var states = automaton.getStates();
 
             // Initialize partition
@@ -104,9 +109,25 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
 
             currentNodeId = new InnerNode(0);
             currentBlockId = currentBlockId.next();
+        }
 
-            // Constructor immediately starts refining
-            refine(automaton, alphabet);
+        // Get HSI strings out of the splitting tree
+        private Map<S, Collection<Word<I>>> getHarmonisedStateIdentifiers() {
+            final HashMap<S, Collection<Word<I>>> returnMap = new HashMap<>();
+            for (final var bla : partition.entrySet()) {
+                Collection<Word<I>> stateIdentifier = new ArrayList<>();
+                getLabelsRecursively(blockParent.get(bla.getValue()).node, stateIdentifier);
+                returnMap.put(bla.getKey(), stateIdentifier);
+            }
+            return returnMap;
+        }
+
+        private void getLabelsRecursively(InnerNode n, Collection<Word<I>> acc) {
+            acc.add(labels.get(n));
+            final var parent = innerParent.get(n);
+            if (parent != null) {
+                getLabelsRecursively(parent.node, acc);
+            }
         }
 
         // Partition refinement. (Currently specific to Mealy type machines.)
