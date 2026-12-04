@@ -4,31 +4,30 @@
  */
 package nl.ou.learnlibhsimethod;
 
+import java.io.IOException;
+
 import de.learnlib.TestWordGenerator;
 import de.learnlib.oracle.equivalence.MealyWMethodEQOracle;
 import de.learnlib.oracle.equivalence.MealyWpMethodEQOracle;
 import de.learnlib.oracle.membership.MealySimulatorOracle;
 import net.automatalib.automaton.transducer.MealyMachine;
 import net.automatalib.automaton.transducer.impl.CompactMealy;
+import net.automatalib.exception.FormatException;
 
 public final class Main {
 
     /**
      * Runs the main experiment.
      */
-    public static void main() {
-        try {
-            System.out.println("\n# Random model");
-            run(ExampleModels.randomModel());
+    public static void main(String[] args) throws IOException, FormatException {
+        System.out.println("\n# Random model");
+        run(ExampleModels.randomModel());
 
-            System.out.println("\n# ESM");
-            run(ExampleModels.esmModel());
+        System.out.println("\n# ESM");
+        run(ExampleModels.esmModel());
 
-            System.out.println("\n# Hopcrorft B variation");
-            run(ExampleModels.hopcroftBVariation());
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        System.out.println("\n# Hopcrorft B variation");
+        run(ExampleModels.hopcroftBVariation());
     }
 
     /**

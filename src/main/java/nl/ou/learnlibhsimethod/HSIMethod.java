@@ -77,7 +77,7 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
         // The separating word for this node. We could introduce more sharing here.
         private final Map<InnerNode, Word<I>> labels;
 
-        // Tree structure. The unique node without parent in the root.
+        // Tree structure. The unique node without parent is the root.
         private final Map<InnerNode, InnerNodeOutput<O>> innerParent;
         private final Map<Block, InnerNodeOutput<O>> blockParent;
         private InnerNode currentNodeId;
@@ -138,7 +138,8 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
             while (!queue.isEmpty()) {
                 final var splitter = queue.poll();
                 for (final var symbol : alphabet) {
-                    final var subQueue = refineWithSplitter(symbol, s -> preds.get(symbol).get(s), splitter);
+                    final var subQueue = refineWithSplitter(symbol, s -> preds.get(symbol).getOrDefault(s, List.of()),
+                            splitter);
                     queue.addAll(subQueue);
                 }
             }
@@ -208,7 +209,84 @@ public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>,
         // creates more splitters.
         private Collection<Splitter<S, I, O>> refineWithSplitter(I symbol, Function<S, Collection<S>> predecessors,
                 Splitter<S, I, O> splitter) {
-            return List.of();
+            final Map<Block, Map<O, List<S>>> childsMap = new HashMap<>();
+
+            // for each block in the splitter, follow the predecessors,
+            // and split them. Remember that one block is left out from splitter.
+            splitter.split.forEach((o, ss) -> {
+                for (final var state : ss) {
+                    for (final var pred : predecessors.apply(state)) {
+                        final var block = partition.get(pred);
+                        childsMap.computeIfAbsent(block, k -> new HashMap<>())
+                                .computeIfAbsent(o, k -> new ArrayList<>()).add(pred);
+                    }
+                }
+            });
+
+            // Remove non-splits
+            childsMap.entrySet().removeIf(children -> {
+                // If two or more subblocks -> certain split: keep.
+                if (children.getValue().size() >= 2) {
+                    return false;
+                }
+
+                assert children.getValue().size() == 1;
+
+                // Check whether the block actually split or not, by comparing
+                // with the old size. If not split: remove.
+                if (children.getValue().values().iterator().next().size() == size.get(children.getKey())) {
+                    return true;
+                }
+
+                // else: keep
+                return false;
+            });
+
+            final ArrayList<Splitter<S, I, O>> queueToReturn = new ArrayList<>();
+
+            // update blocks
+            childsMap.forEach((b, children) -> {
+                var sizeMoved = 0;
+                // update subblock
+                for (final var kv : children.entrySet()) {
+                    final var states = kv.getValue();
+                    for (final var s : states) {
+                        partition.put(s, currentBlockId);
+                    }
+                    blockParent.put(currentBlockId, new InnerNodeOutput<>(currentNodeId, kv.getKey()));
+                    sizeMoved += states.size();
+                    size.put(currentBlockId, states.size());
+
+                    currentBlockId = currentBlockId.next();
+                }
+
+                // handle left over subblock
+                // Should b be remove if missingSize = 0?
+                final var oldSize = size.get(b);
+                final var missingSize = oldSize - sizeMoved;
+                size.put(b, missingSize);
+
+                // b should become a child of the current (new) node
+                // and make the current node a childe of b's old parent
+                final var parentWithO = blockParent.get(b);
+                final var witness = Word.fromWords(Word.fromLetter(symbol), splitter.witness); // NOT EFFICIENT
+                innerParent.put(currentNodeId, parentWithO);
+                blockParent.put(b, new InnerNodeOutput<>(currentNodeId, splitter.leftOut));
+                labels.put(currentNodeId, witness);
+
+                // Then make a new splitter
+                if (missingSize == 0) {
+                    // need to pick the new subblock to skip
+                    var bb = extractBiggest(children);
+                    queueToReturn.add(new Splitter<>(children, bb.getKey(), witness));
+                } else {
+                    queueToReturn.add(new Splitter<>(children, splitter.leftOut, witness));
+                }
+
+                currentNodeId = currentNodeId.next();
+            });
+
+            return queueToReturn;
         }
 
         // Not sure which interface to use for deterministic stuff.
