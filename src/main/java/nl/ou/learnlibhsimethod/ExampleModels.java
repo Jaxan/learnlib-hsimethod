@@ -32,8 +32,12 @@ public final class ExampleModels {
     }
 
     /**
-     * @return The ESM model as Mealy machine: 3410 states and 78 inputs. This
-     *         is a model learned from a real-world software.
+     * Model learned from real-world software, from this paper:
+     * "Applying Automata Learning in Embedded Control Software", 2015
+     * Wouter Smeenk, Joshua Moerman, Frits Vaandrager and David N. Jansen
+     * https://doi.org/10.1007/978-3-319-25423-4_5
+     *
+     * @return The ESM model as Mealy machine: 3410 states and 78 inputs.
      * @throws IOException
      * @throws FormatException
      */
@@ -45,12 +49,18 @@ public final class ExampleModels {
     }
 
     /**
-     * @return A Mealy machine based on Hopcrofts B familie (from their 1971
-     *         paper). Converted to Mealy, as done here:
-     *         https://github.com/steve-anunknown/haal/blob/develop/bench/Bench/Hopcroft.hs
+     * Example B from the paper (adapted to be a reachable Mealy machine):
+     * "An n log n algorithm for minimizing states in a finite automaton", 1971,
+     * John Hopcroft.
+     * https://doi.org/10.1016/B978-0-12-417750-5.50022-1
+     *
+     * Same as the example here:
+     * https://github.com/steve-anunknown/haal/blob/develop/bench/Bench/Hopcroft.hs
+     *
+     * @return A Mealy machine based on Hopcrofts B family
      */
     public static CompactMealy<Boolean, Integer> hopcroftBVariation() {
-        final var N = 500;
+        final var N = 500; // results in 4*N states
         final var inputs = Alphabets.fromArray(false, true);
         final var model = new CompactMealy<Boolean, Integer>(inputs, 4 * N);
 

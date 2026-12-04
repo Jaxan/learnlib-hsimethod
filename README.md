@@ -1,6 +1,9 @@
 HSI method for LearnLib
 =======================
 
+Implementation of the HSI-method in LearnLib. Based on the Haskell version
+I wrote here: https://github.com/steve-anunknown/haal/blob/develop/src/Haal/EquivalenceOracle/HSIMethod.hs
+
 ## Building and running
 
 To run:
