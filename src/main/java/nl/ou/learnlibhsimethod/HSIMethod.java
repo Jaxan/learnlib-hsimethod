@@ -71,6 +71,7 @@ import net.automatalib.util.automaton.cover.Covers;
 import net.automatalib.automaton.UniversalDeterministicAutomaton.RegularAutomaton;
 import net.automatalib.word.Word;
 
+@SuppressWarnings("PMD")
 public class HSIMethod<A extends RegularAutomaton<?, I, ?, ?, O> & Output<I, D>, I, O, D>
         extends AbstractTestWordEQOracle<A, I, D> {
 

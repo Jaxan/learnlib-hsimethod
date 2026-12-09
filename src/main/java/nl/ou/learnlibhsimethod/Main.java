@@ -7,6 +7,7 @@ package nl.ou.learnlibhsimethod;
 import java.io.IOException;
 
 import de.learnlib.TestWordGenerator;
+import de.learnlib.oracle.equivalence.HSIMethodEQOracle;
 import de.learnlib.oracle.equivalence.MealyWMethodEQOracle;
 import de.learnlib.oracle.equivalence.MealyWpMethodEQOracle;
 import de.learnlib.oracle.membership.MealySimulatorOracle;
@@ -14,6 +15,7 @@ import net.automatalib.automaton.transducer.MealyMachine;
 import net.automatalib.automaton.transducer.impl.CompactMealy;
 import net.automatalib.exception.FormatException;
 
+@SuppressWarnings("PMD")
 public final class Main {
 
     /**
@@ -49,7 +51,7 @@ public final class Main {
 
         run_method(target, new MealyWMethodEQOracle<>(sul, depth));
         run_method(target, new MealyWpMethodEQOracle<>(sul, depth));
-        run_method(target, new HSIMethod<>(sul, depth));
+        run_method(target, new HSIMethodEQOracle<>(sul, depth));
     }
 
     /**

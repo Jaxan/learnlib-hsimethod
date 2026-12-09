@@ -13,6 +13,7 @@ import net.automatalib.exception.FormatException;
 import net.automatalib.serialization.dot.DOTParsers;
 import net.automatalib.util.automaton.random.RandomAutomata;
 
+@SuppressWarnings("PMD")
 public final class ExampleModels {
 
     /**
@@ -42,10 +43,11 @@ public final class ExampleModels {
      * @throws FormatException
      */
     public static CompactMealy<String, String> esmModel() throws IOException, FormatException {
-        final var modelFile = ExampleModels.class.getResourceAsStream("/esm.dot");
-        final var parser = DOTParsers.mealy();
-        final var result = parser.readModel(modelFile);
-        return result.model;
+        try (final var modelFile = ExampleModels.class.getResourceAsStream("/esm.dot")) {
+            final var parser = DOTParsers.mealy();
+            final var result = parser.readModel(modelFile);
+            return result.model;
+        }
     }
 
     /**
