@@ -75,7 +75,7 @@ public final class HSIMethodTestsIterator<S, I> extends AbstractThreeLevelIterat
                                   Collection<? extends I> inputs,
                                   int lookahead) {
         super(automaton.iterator());
-        this.stateCover = computeStateCover(automaton, inputs, lookahead);
+        this.stateCover = computeCover(automaton, inputs, lookahead);
         this.harmonizedIdentifiers = computeHarmonizedStateIdentifiers(automaton, inputs);
     }
 
@@ -98,9 +98,9 @@ public final class HSIMethodTestsIterator<S, I> extends AbstractThreeLevelIterat
     // might as well store that information and use it. This makes the
     // computation of the state cover less incremental, but for now it's
     // fast enough.
-    private static <S, I> Mapping<S, Collection<Word<I>>> computeStateCover(RegularAutomaton<S, I, ?, ?, ?> automaton,
-                                                                            Collection<? extends I> alphabet,
-                                                                            int extraStates) {
+    static <S, I> Mapping<S, Collection<Word<I>>> computeCover(RegularAutomaton<S, I, ?, ?, ?> automaton,
+                                                               Collection<? extends I> alphabet,
+                                                               int extraStates) {
         // Use AutomatonLib state cover
         final ArrayList<Word<I>> accessSequences = new ArrayList<>(automaton.size());
         Covers.stateCover(automaton, alphabet, accessSequences);
@@ -140,8 +140,8 @@ public final class HSIMethodTestsIterator<S, I> extends AbstractThreeLevelIterat
         return retMap;
     }
 
-    private static <S, I, O> Mapping<S, Collection<Word<I>>> computeHarmonizedStateIdentifiers(RegularAutomaton<S, I, ?, ?, O> automaton,
-                                                                                               Collection<? extends I> alphabet) {
+    static <S, I, O> Mapping<S, Collection<Word<I>>> computeHarmonizedStateIdentifiers(RegularAutomaton<S, I, ?, ?, O> automaton,
+                                                                                       Collection<? extends I> alphabet) {
         final SplittingTree<S, I, O> tree = new SplittingTree<>(automaton);
         tree.refine(automaton, alphabet);
         return tree.getHarmonizedStateIdentifiers(automaton);
